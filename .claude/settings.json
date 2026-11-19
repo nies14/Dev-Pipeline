@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet test:*)",
+      "Bash(find 'c:\\\\Coding\\\\Office\\\\Glassbooking sfix\\\\Quote API - New\\\\SpeedyCallCenterAutomation\\\\Backend\\\\SpeedyCallCenter.Tests' -name *Nags* -o -name *Vehicle*)",
+      "Bash(dotnet list:*)",
+      "Bash(dotnet remove:*)",
+      "Bash(Get-Content *)",
+      "Bash(type *)",
+      "Bash(dotnet build *)",
+      "Bash(Get-ChildItem *)",
+      "Bash(curl -s *)"
+    ]
+  },
+  "enabledPlugins": {
+    "dotnet-skills@dotnet-skills": true
+  }
+}
