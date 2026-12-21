@@ -1,0 +1,11 @@
+# Service layer rules
+
+Applies to business logic.
+
+- One service module owns one domain concept. If a service touches two domains, split it or move the logic to the owning service.
+- Services depend on repository interfaces, not on database clients, ORMs, or HTTP clients. Receive dependencies through the constructor or function parameters.
+- Do not `new` a repository, client, or logger inside a service. Inject it.
+- Do not reference the API/UI project, namespaces, or `HttpContext`. Dependencies point inward only.
+- Do not use singletons for convenience. If something must be a single instance, create it once at composition root and inject it.
+- Services return domain objects, not raw database rows and not HTTP response shapes.
+- Every public service function has tests that use fake repositories, not mocks of every internal call.

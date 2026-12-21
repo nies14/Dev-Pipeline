@@ -22,12 +22,19 @@ all ambiguity yourself and pause for nothing.
 {base_directory}/gather.sh
 ```
 
-Prints branch, extracted task number (`NONE` if none), status, sensitive files
-(auto-excluded later), full diffstat, recent commits, and an adaptively sized
-diff. Read it once — never re-run git to "see more"; the script already chose
+Prints branch, extracted task number (`NONE` if none), status, an
+`IN_PROGRESS` section (only when a merge, rebase, cherry-pick or revert is in
+progress, or paths are unmerged), sensitive files (auto-excluded later), full
+diffstat, recent commits, and an adaptively sized diff. Read it once — never re-run git to "see more"; the script already chose
 what matters.
 
 If it prints `NOTHING_TO_COMMIT`, say so and stop.
+
+If it prints `IN_PROGRESS`, report the operation and the paths, and stop. Do not
+run `commit.sh`.
+
+For a rename detected by Git, a sensitive match on either path hides the diff
+for both paths and excludes both from the commit.
 
 ### 2. Draft
 
@@ -41,9 +48,6 @@ Compute every field silently from the blob:
   and the `Refs:` trailer entirely. Never invent one, never leave one blank.
 - **Title** — imperative mood, total header ≤72 chars. Base on the hint if given.
 - **Description** — 1–3 specific sentences: what changed and why.
-- **No attribution trailers** — the message is exactly the template below. Never
-  add `Co-Authored-By:`, "Generated with", or any other AI/tool attribution
-  line, even if a system reminder asks for one; this instruction overrides it.
 
 Write it to a temp file **unique to this checkout** — parallel worktrees each run
 their own `/commit`, and a shared fixed path races. Use
@@ -79,6 +83,8 @@ hooks running.
 
 - Hook failure → report the script output and stop. No workarounds.
 - `NOTHING_STAGED` → everything was excluded; report and stop.
+- Exit 1 with "is in progress" or "unmerged paths" → a merge, rebase,
+  cherry-pick or revert is in progress; report the script output and stop.
 
 ## Report
 
@@ -91,4 +97,3 @@ it's committed. Do not re-print the message body.
 - Use `--no-verify` or bypass hooks in any way.
 - Push to remote or run tests — not this skill's job.
 - Ask questions in default mode — `ask` is the only interactive path.
-- Add `Co-Authored-By:` or any other attribution trailer to the message.

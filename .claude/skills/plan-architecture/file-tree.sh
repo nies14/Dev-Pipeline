@@ -10,6 +10,8 @@
 # Env vars:
 #   EXPAND_DIRS="dir1 dir2"  — expand only these subdirs (bypasses auto-detection)
 #   MAX_DEPTH=4              — depth limit for subdir expansion (default 4)
+#                              Nested entries print as paths relative to the expanded
+#                              directory. A notice line shows when deeper entries exist.
 #   ENTRY_LIMIT=400          — max entries before truncation (default 400)
 
 set -euo pipefail
@@ -25,6 +27,8 @@ usage() {
   echo "Env vars:"
   echo "  EXPAND_DIRS='dir1 dir2'  Expand only these subdirs (bypasses auto-detection)"
   echo "  MAX_DEPTH=4              Depth limit for subdir listing (default 4)"
+  echo "                           Entries print as paths relative to the expanded dir."
+  echo "                           A notice line shows when deeper entries exist."
   echo "  ENTRY_LIMIT=400          Max entries before truncation (default 400)"
 }
 
@@ -45,6 +49,11 @@ detect_tech_stack() {
 
   append_stack() { stacks="${stacks:+$stacks, }$1"; }
 
+  if compgen -G "$dir/*.sln" >/dev/null || compgen -G "$dir/*.slnx" >/dev/null || compgen -G "$dir/*.csproj" >/dev/null \
+     || compgen -G "$dir/src/*/*.csproj" >/dev/null || [[ -f "$dir/global.json" ]]; then
+    append_stack ".NET / C# (*.sln, *.csproj)"
+  fi
+  [[ -f "$dir/Directory.Build.props" || -f "$dir/Directory.Packages.props" ]] && append_stack "MSBuild (Directory.*.props)"
   [[ -f "$dir/package.json" ]]                                        && append_stack "Node.js (package.json)"
   [[ -f "$dir/go.mod" ]]                                              && append_stack "Go (go.mod)"
   [[ -f "$dir/requirements.txt" ]]                                    && append_stack "Python (requirements.txt)"
@@ -113,6 +122,7 @@ else
     resolved_subdirs+=("$d")
   done < <(find "$TARGET_DIR" -maxdepth 1 -mindepth 1 -type d \
     -not -path "*/node_modules" -not -path "*/.git" \
+    -not -path "*/bin" -not -path "*/obj" \
     -not -path "*/__pycache__" -not -path "*/target" \
     -not -path "*/dist" -not -path "*/build" -not -path "*/vendor" \
     -not -path "*/\.*" 2>/dev/null | sort)
@@ -126,13 +136,27 @@ for subdir in "${resolved_subdirs[@]}"; do
   echo "${subname}/"
 
   while IFS= read -r item; do
-    name="${item##*/}"
-    if [[ -d "$item" ]]; then line="│   ├── $name/"; else line="│   ├── $name"; fi
+    rel="${item#"${subdir%/}"/}"
+    if [[ -d "$item" ]]; then line="│   ├── $rel/"; else line="│   ├── $rel"; fi
     emit_entry "$line" || { echo "\`\`\`"; echo ""; exit 0; }
   done < <(find "$subdir" -maxdepth "$max_depth" -mindepth 1 \
     -not -path "*/node_modules/*" -not -path "*/.git/*" \
+    -not -path "*/bin/Debug/*" -not -path "*/bin/Release/*" -not -path "*/obj/*" \
     -not -path "*/__pycache__/*" -not -path "*/\.*" \
     2>/dev/null | sort)
+
+  # Notice when entries exist below MAX_DEPTH (same exclusions as the listing).
+  # `|| true`: an empty find must not stop the script (set -e, pipefail).
+  if [[ "$max_depth" =~ ^[0-9]+$ ]]; then
+    deeper=$(find "$subdir" -maxdepth "$((max_depth + 1))" -mindepth "$((max_depth + 1))" \
+      -not -path "*/node_modules/*" -not -path "*/.git/*" \
+      -not -path "*/bin/Debug/*" -not -path "*/bin/Release/*" -not -path "*/obj/*" \
+      -not -path "*/__pycache__/*" -not -path "*/\.*" \
+      2>/dev/null | head -n 1 || true)
+    if [[ -n "$deeper" ]]; then
+      echo "│   (entries deeper than $max_depth levels not shown; set MAX_DEPTH)"
+    fi
+  fi
 
   echo ""
 done
@@ -145,7 +169,10 @@ echo ""
 echo "| Path | Purpose |"
 echo "|------|---------|"
 [[ -f "$TARGET_DIR/CLAUDE.md" ]]        && echo "| CLAUDE.md | Project guidance for Claude |"
-[[ -f "$TARGET_DIR/package.json" ]]     && echo "| package.json | Node.js dependencies |"
+compgen -G "$TARGET_DIR/*.sln" >/dev/null && echo "| *.sln | .NET solution (projects and build configuration) |"
+[[ -f "$TARGET_DIR/global.json" ]]      && echo "| global.json | .NET SDK version pin |"
+[[ -f "$TARGET_DIR/Directory.Packages.props" ]] && echo "| Directory.Packages.props | Central NuGet package versions |"
+[[ -f "$TARGET_DIR/package.json" ]]     && echo "| package.json | Node.js dependencies (frontend/tooling) |"
 [[ -f "$TARGET_DIR/README.md" ]]        && echo "| README.md | Project documentation |"
 [[ -d "$TARGET_DIR/.claude-plugin" ]]   && echo "| .claude-plugin/ | Plugin configuration |"
 [[ -d "$TARGET_DIR/specs" ]]            && echo "| specs/ | Requirements and architecture docs |"
