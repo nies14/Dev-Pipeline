@@ -2,6 +2,8 @@
 
 _Read `_protocol.md` first._
 
+_For C# files, also read `.claude/skills/backend/dotnet/SKILL.md` (project .NET best practices) and treat a deviation from it as a finding in your domain. Skip it if the changeset has no C#._
+
 **Scope:** all changed production and test files.
 **Report section title:** `Code Quality & Conventions`
 
@@ -12,6 +14,8 @@ _Read `_protocol.md` first._
 - 🟡 Medium: Code smell, DRY violation at 3+ repetitions, deep nesting, naming inconsistency
 - 💭 Low: Style inconsistency, minor refactoring opportunity, single-location magic number
 - ⚠️ Manual: Cannot verify from code — developer must check manually
+
+**Owned by other checks — do not flag them here:** `dynamic`/`object` typing, null-forgiving `!` and unsafe casts (csharp-strictness); error handling and swallowed exceptions (error-handling); unobserved tasks, `async void` and missing `await` (async-patterns); test presence and test names (test-coverage).
 
 ## Focus Areas
 
@@ -29,24 +33,10 @@ _Read `_protocol.md` first._
 - No deeply nested conditionals (> 3 levels) — suggest early returns or extraction
 - No god functions doing multiple unrelated things
 - Single Responsibility Principle — each function/class has one reason to change
-- Dead code and unused imports removed
+- Dead code and unused `using` directives removed
 - Refactors reduce the number of concepts a reader must hold, not just relocate them — prefer restructurings that make branches/modes disappear; prefer deleting an abstraction over polishing it
 - Watch total file size, not just diff size — a small diff that grows an already-large (~1000+ line) file is an extraction signal; decompose, then add
 - No new conditional bolted onto an unrelated flow — that's a design smell, not a nit; repeated conditionals on the same shape signal a missing model or dispatcher
-
-### TypeScript Usage (if applicable)
-
-- No `any` types — use proper types or `unknown` with narrowing
-- Interfaces/types defined for function parameters and return values (not inline object shapes repeated)
-- Enums or union types used instead of magic strings/numbers
-- Nullability handled explicitly (no non-null assertions `!` without justification)
-
-### Error Handling Patterns
-
-- Errors caught at appropriate boundaries, not swallowed silently
-- Custom error types or error codes used for domain errors (not generic `throw new Error("...")`)
-- Async errors properly propagated (no missing `await`, no unhandled promise rejections)
-- Error messages include context useful for debugging
 
 ### Duplication & Abstraction
 
@@ -55,26 +45,26 @@ _Read `_protocol.md` first._
 - Utility functions live in appropriate shared modules
 - No feature-specific logic leaking into a shared/general-purpose module — keep logic in its owning layer
 - No bespoke near-duplicate of an existing canonical helper — reuse it instead
+- Records/DTO classes defined for method parameters and return values (not repeated tuples or anonymous shapes)
+- Enums (or constants) used instead of magic strings/numbers
 
 ### Testing Signals
 
-- New business logic has corresponding tests (or the PR notes why not)
-- Test names describe the expected behavior, not the implementation
 - No test code in production files, no production code in test files
 
 ### File & Directory Structure
 
-- Files follow established naming convention (kebab-case for modules, PascalCase for classes)
-- New files placed in expected directory (routes in routes/, services in services/, etc.)
-- No business logic in route/controller files — delegates to service layer
-- Test files co-located or in parallel `__tests__` directory matching source structure
+- Files follow established naming convention (PascalCase, one primary type per file, file name matches the type); namespaces match folder structure
+- New files placed in expected directory/project (Controllers/, Services/, Repositories/, etc.)
+- No business logic in controllers/endpoint handlers — delegates to the service layer
+- Test projects mirror the source project structure (`Foo.Tests` for `Foo`)
 
 ### Import Conventions
 
-- Imports ordered: external packages → internal modules → relative imports
-- No circular imports introduced
-- Path aliases used consistently (if configured in tsconfig)
-- Named exports preferred (no default exports for utility/service modules)
+- `using` directives ordered (System first, then third-party, then project) or file-scoped/global usings used consistently per project convention
+- No circular project/namespace references introduced
+- Types use the narrowest accessibility (`internal`/`private` by default; `public` only for intended API)
+- Static utility classes only for stateless helpers; services registered through DI rather than `static` access
 
 ### API Conventions (if applicable)
 
@@ -85,22 +75,22 @@ _Read `_protocol.md` first._
 
 ### ORM / Schema Conventions (if applicable)
 
-- Model names PascalCase singular (Prisma convention)
-- Fields camelCase; relations explicitly named
-- Soft delete pattern consistent (`deletedAt` field if project uses soft delete)
+- Entity class names PascalCase singular; `DbSet<T>` properties plural (EF Core convention)
+- Properties PascalCase; relations and foreign keys explicitly configured (Fluent API / `IEntityTypeConfiguration<T>`)
+- Soft delete pattern consistent (`DeletedAt`/`IsDeleted` with a global query filter if project uses soft delete)
 - Created/updated timestamps present on all models
 
 ### Code Style
 
 - Matches project's existing patterns (read existing code before flagging)
 - No TODO/FIXME/HACK comments without a linked issue
-- No `console.log` for production logging (use a logger)
+- No `Console.WriteLine`/`Debug.WriteLine` for production logging (use `ILogger<T>` with structured message templates)
 
 ### Layer Boundaries
 
-- Controllers handle HTTP concerns only; services handle business logic; repositories handle data
+- Controllers handle HTTP concerns only; services handle business logic; repositories handle data. A service takes no `HttpContext`/`HttpRequest` and returns/throws no HTTP-specific types
 - No circular dependencies introduced
-- Import style matches project convention (relative vs absolute, barrel files)
+- Dependencies injected through constructors against interfaces; no `new` of services inside other services
 - Code matches pattern references cited in task spec Implementation Notes (pipeline mode)
 
 ## Comment Guidance

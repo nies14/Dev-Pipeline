@@ -2,30 +2,35 @@
 
 _Read `_protocol.md` first — including the 2-Level Tracing Protocol._
 
-**Scope:** JavaScript and TypeScript files (.js, .ts, .tsx).
+**Scope:** C# files (.cs).
 **Report section title:** `Runtime Behavior`
 
 ## Severity Calibration
 
-- 🔴 Critical: Memory leak in hot path (e.g., unbounded listener accumulation on every request), event loop block causing request timeouts
-- 🟠 High: Prototype pollution from user input, reference mutation of shared objects
-- 🟡 Medium: Megamorphism potential, unnecessary large object retention in closure
+- 🔴 Critical: Memory leak in hot path (e.g., event handler subscribed on every request and never unsubscribed, `HttpClient` created per request exhausting sockets), thread-pool starvation causing request timeouts
+- 🟠 High: Mutation of shared/static state without synchronization, undisposed `IDisposable` in a frequently called path, blocking call outside a hot path (e.g., a sync file read in a rarely called admin endpoint)
+- 🟡 Medium: Unnecessary large object retention (captured closure, static cache without bounds), boxing in a loop
 - 💭 Low: Minor runtime optimization opportunity
 - ⚠️ Manual: Cannot verify from code — developer must profile at runtime
 
+**This check owns thread-pool blocking from synchronous I/O and CPU-heavy work in request handlers, and `IDisposable`s, event handlers, timers, and closures** that are not cleaned up. The performance and async-patterns checks do not flag them.
+
+**Owned by other checks — do not flag them here:** unbounded in-memory growth of collections (performance); `.Result`/`.Wait()` sync-over-async (async-patterns).
+
 ## Focus Areas
 
-- **Hidden class / megamorphism:** Objects with conditional properties added after creation, objects reused with different property shapes — V8 can't optimize these efficiently
-- **Event loop blocking:** Synchronous operations on large data (sorting, deep cloning large arrays), CPU-heavy computations without chunking — these delay all other requests in Node.js
-- **Memory leaks:** Event listeners added without corresponding removal, timers (setInterval) without cleanup, closures capturing large scopes unnecessarily, growing arrays/maps without bounds
-- **Prototype pollution:** Object property access with user-controlled keys (`obj[userInput]`), deep merge utilities that don't check prototype chain
-- **Reference vs value:** Mutating shared objects (arrays/objects passed by reference), array methods that mutate in place (`sort`, `splice`, `reverse`) when callers expect immutability
-- **Detached DOM references:** React/browser code that holds references to DOM elements after they've been unmounted
+- **Thread-pool blocking:** Synchronous I/O in request handlers (`File.ReadAllText`, sync `HttpClient`/ADO.NET calls), CPU-heavy computations on request threads without offloading — these starve the thread pool and delay all other requests
+- **Memory leaks:** Event handlers subscribed (`+=`) without a matching unsubscribe, `Timer`/`PeriodicTimer` without disposal, static collections that only grow, closures capturing large scopes unnecessarily
+- **Disposal:** `IDisposable`/`IAsyncDisposable` instances (streams, `HttpResponseMessage`, `DbConnection`, `CancellationTokenSource`, `Timer`) not wrapped in `using`/`await using`; `new HttpClient()` per call instead of `IHttpClientFactory`
+- **Shared state and thread safety:** Static or singleton mutable fields, non-thread-safe collections accessed from multiple requests, lazy initialization without `Lazy<T>`/locking
+- **Reference vs value:** Mutating shared objects passed by reference, returning internal mutable collections, in-place mutation (`List.Sort`, `Reverse`) when callers expect immutability; struct copy surprises with mutable structs
+- **Allocation hot spots:** Boxing of value types, string concatenation in loops (use `StringBuilder`), LINQ allocations in tight loops, `Regex` constructed per call instead of cached/`[GeneratedRegex]`
+- **Finalizers/GC:** Finalizers without `Dispose(bool)` pattern, large object heap churn from big arrays/strings
 
 ## Tracing
 
-Prioritize: functions in hot paths (called per-request, per-item in a loop), functions with closures, event listeners. Note call frequency in tracing notes — some patterns are innocuous at small scale; estimate actual impact given the frequency.
+Prioritize: methods in hot paths (called per-request, per-item in a loop), methods with closures, event handlers, hosted services. Note call frequency in tracing notes — some patterns are innocuous at small scale; estimate actual impact given the frequency.
 
 ## Comment Guidance
 
-- Explain the runtime mechanism (e.g., "Each request adds a listener but never removes it, so after N requests there are N listeners").
+- Explain the runtime mechanism (e.g., "Each request subscribes a handler to the singleton `EventBus` but never unsubscribes, so after N requests there are N handlers rooted and none of the request objects can be collected").

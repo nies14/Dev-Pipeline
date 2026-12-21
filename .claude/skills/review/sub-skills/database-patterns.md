@@ -7,13 +7,15 @@ _Read `_protocol.md` first — including the 2-Level Tracing Protocol._
 
 ## Severity Calibration
 
-- 🔴 Critical: Query injection via string interpolation, destructive migration without rollback, transaction missing for multi-step write
+- 🔴 Critical: Transaction missing for multi-step write
 - 🟠 High: N+1 in hot path, unbounded query (no LIMIT) on large table, missing index causing full table scan
 - 🟡 Medium: SELECT * when few fields needed, transaction scope too large (holding connection too long)
 - 💭 Low: Minor query optimization opportunity
 - ⚠️ Manual: Cannot verify from code — developer must check query plan in production (EXPLAIN ANALYZE)
 
-**This check owns all database/ORM N+1 analysis.** The performance check handles non-database N+1 (API call loops, repeated computation). Do not duplicate — any N+1 involving a DB/ORM query is flagged here.
+**This check owns all database/ORM analysis: N+1, unbounded queries, and indexes.** The performance check handles non-database N+1 (API call loops, repeated computation). Do not duplicate — any N+1, unbounded query, or missing index that involves a DB/ORM query is flagged here.
+
+**Owned by other checks — do not flag them here:** query injection (security); destructive migrations (migration); a connection that is not released in an error path (error-handling).
 
 For each finding, estimate query impact: "With N records, this pattern executes M queries."
 
@@ -21,9 +23,9 @@ For each finding, estimate query impact: "With N records, this pattern executes 
 
 ### N+1 Query Patterns
 
-- Query inside a loop: fetching related records one-by-one instead of using `include`/join/`findMany` with a filter
+- Query inside a loop: fetching related records one-by-one instead of using `Include`/join or a single filtered query (`Where(x => ids.Contains(x.Id))`)
 - Loading a list, then iterating to fetch relations separately — classic N+1
-- Lazy loading triggering implicit queries (ORM-specific)
+- Lazy loading triggering implicit queries (EF Core lazy-loading proxies, navigation properties accessed in loops)
 
 ### Transaction Issues
 
@@ -35,22 +37,16 @@ For each finding, estimate query impact: "With N records, this pattern executes 
 ### Connection Pool
 
 - Long-running operations holding a connection from the pool — other requests starved
-- Missing connection release in error paths (for non-ORM query builders)
 - Connection pool not sized appropriately for the expected concurrency
-
-### Query Injection
-
-- String interpolation in raw SQL (`$queryRaw`/`$executeRaw` without tagged template literals in Prisma, string concatenation in other ORMs)
-- User input used directly in query conditions without parameterization
 
 ### Performance
 
-- `SELECT *` / `findMany()` without `select` when only a few fields are needed
+- `SELECT *` / loading whole entities without `.Select(...)` projection when only a few fields are needed; read-only queries missing `AsNoTracking()`
 - Unbounded queries without `LIMIT`/`take` on tables that can grow
 - Sorting/filtering done in application code when it could be done in the DB
 - Missing indexes for query patterns (if schema is visible in the diff)
 - Every foreign key field should have a corresponding index (ORMs don't add these automatically)
-- Fields used in `where` clauses (userId, status, timestamps) should have indexes
+- Fields used in `where`, `JOIN`, and `ORDER BY` clauses (userId, status, timestamps) should have indexes
 
 ## Tracing
 
@@ -64,4 +60,4 @@ Prioritize: functions called inside loops, functions performing writes, function
 
 ## Comment Guidance
 
-- Quantify the impact ("With a list of 100 users, this executes 101 queries per request") and show the ORM alternative (`include`, batch query).
+- Quantify the impact ("With a list of 100 users, this executes 101 queries per request") and show the ORM alternative (`Include`, projection, split query, batch query).
